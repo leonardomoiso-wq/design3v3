@@ -3,14 +3,15 @@ import { useEffect, useMemo, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 import { useDocente } from '@/lib/docente-context';
 import { QR } from '@/components/moiso/QR';
-import { INTRO_PREDEFINITA, MODULI, SCALA, chiaveRiga, colonne, componi, domandePredefinite, normalizzaScelte, type Risposte } from '@/lib/questionari';
+import { INTRO_PREDEFINITA, MODULI, SCALA, chiaveRiga, colonne, componi, domandePredefinite, normalizzaScelte, schermataDi, type Risposte } from '@/lib/questionari';
 import { scaricaCsv, slugCsv } from '@/lib/csv';
+import { caricaImmagineC8 } from '@/lib/storageCrazy8';
 
 // Questionari anonimi del corso: si compongono scegliendo le domande
 // (non tutte le classi fanno tutte le attività), si aprono, si inoltra il
 // link e si leggono i risultati.
 
-type Q = { id: string; titolo: string; intro: string | null; domande: string[]; aperto: boolean; created_at: string; risposte: number };
+type Q = { id: string; titolo: string; intro: string | null; domande: string[]; aperto: boolean; created_at: string; risposte: number; immagini?: Record<string, string> };
 type RigaRisposta = { id: string; risposte: Risposte; created_at: string; updated_at: string };
 
 const due = (n: number) => String(n).padStart(2, '0');
@@ -26,8 +27,14 @@ export default function QuestionariDocente() {
   const [msg, setMsg] = useState('');
   const [errore, setErrore] = useState('');
 
+  // con le schermate (migrazione 20261028); senza, si lavora come prima
+  const [conSchermate, setConSchermate] = useState(true);
   const carica = async () => {
-    const { data, error } = await supabase.rpc('docente_questionari', { p_corso_id: corso.id, p_passcode: passcode });
+    let { data, error } = await supabase.rpc('docente_questionari_v2', { p_corso_id: corso.id, p_passcode: passcode });
+    if (error && error.message !== 'passcode_errato') {
+      setConSchermate(false);
+      ({ data, error } = await supabase.rpc('docente_questionari', { p_corso_id: corso.id, p_passcode: passcode }));
+    } else if (!error) setConSchermate(true);
     if (error) { setErrore('Questionari non disponibili: esegui la migrazione 20261027_questionari.sql nel SQL Editor.'); setLista([]); return; }
     setErrore('');
     setLista(((data || []) as any[]).map(r => ({ ...r, risposte: Number(r.risposte) })));
@@ -82,7 +89,7 @@ export default function QuestionariDocente() {
       <div className="px-[max(20px,2vw)] py-6 space-y-6" style={{ maxWidth: 1180 }}>
         {errore && <p role="alert" className="rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-800 m-0">{errore}</p>}
 
-        {modifica && <Editor q={modifica} onAnnulla={() => setModifica(null)} onSalva={async q => { if (await salva(q)) { setModifica(null); avvisa('Salvato'); } }} />}
+        {modifica && <Editor q={modifica} corsoId={corso.id} passcode={passcode} conSchermate={conSchermate} onSchermate={carica} onAnnulla={() => setModifica(null)} onSalva={async q => { if (await salva(q)) { setModifica(null); avvisa('Salvato'); } }} />}
 
         {lista && lista.length === 0 && !modifica && !errore && (
           <div className="q-vuoto">
@@ -125,7 +132,27 @@ export default function QuestionariDocente() {
   );
 }
 
-function Editor({ q, onAnnulla, onSalva }: { q: Partial<Q>; onAnnulla: () => void; onSalva: (q: Partial<Q>) => void }) {
+function Editor({ q, corsoId, passcode, conSchermate, onSchermate, onAnnulla, onSalva }: {
+  q: Partial<Q>; corsoId: string; passcode: string; conSchermate: boolean; onSchermate: () => void;
+  onAnnulla: () => void; onSalva: (q: Partial<Q>) => void;
+}) {
+  const [immagini, setImmagini] = useState<Record<string, string>>(q.immagini || {});
+  const [inCarica, setInCarica] = useState<string | null>(null);
+  const [erroreSchermata, setErroreSchermata] = useState('');
+  // la schermata si salva subito sul questionario (serve che esista già)
+  // file: nuova schermata; '' = nascondi; null = torna a quella predefinita
+  const impostaSchermata = async (domanda: string, file: File | '' | null) => {
+    if (!q.id) return;
+    setErroreSchermata('');
+    setInCarica(domanda);
+    try {
+      const url = file ? await caricaImmagineC8(corsoId, file) : file;
+      const { data, error } = await supabase.rpc('docente_imposta_schermata_questionario', { p_corso_id: corsoId, p_passcode: passcode, p_id: q.id, p_domanda: domanda, p_url: url });
+      if (error) { setErroreSchermata('Schermata non salvata: riprova con un\'immagine più piccola (JPG o PNG).'); return; }
+      setImmagini((data || {}) as Record<string, string>);
+      onSchermate();
+    } finally { setInCarica(null); }
+  };
   const [titolo, setTitolo] = useState(q.titolo || '');
   const [intro, setIntro] = useState(q.intro ?? INTRO_PREDEFINITA.join('\n'));
   const [scelte, setScelte] = useState<string[]>(normalizzaScelte(q.domande || []));
@@ -164,11 +191,34 @@ function Editor({ q, onAnnulla, onSalva }: { q: Partial<Q>; onAnnulla: () => voi
               {quante > 0 && (
                 <div className="q-modulo-domande">
                   {m.domande.map(d => (
-                    <label key={d.id} className={set.has(d.id) ? '' : 'spenta'}>
+                    <div key={d.id} className="q-modulo-voce">
+                    <label className={set.has(d.id) ? '' : 'spenta'}>
                       <input type="checkbox" checked={set.has(d.id)} onChange={e => tutteLe([d.id], e.target.checked)} />
                       <span className="q-numero">{numeri[d.id] || '—'}</span>
                       <span>{d.testo}{d.tipo === 'aperta' ? <em> · aperta</em> : d.tipo === 'matrice' ? <em> · matrice: {d.righe.length} voci, ognuna da 1 a 5</em> : d.approfondimento ? <em> · con il perché su 1 e 5</em> : null}</span>
                     </label>
+                    {set.has(d.id) && conSchermate && (q.id ? (
+                      <div className="q-schermata-editor">
+                        {schermataDi(d, immagini) ? (
+                          <>
+                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                            <img src={schermataDi(d, immagini)!} alt="" />
+                            <span className="text-xs" style={{ color: 'var(--muted)' }}>{immagini[d.id] ? 'Schermata caricata' : 'Schermata predefinita'}</span>
+                            <label className="mz-pill sm o">{inCarica === d.id ? 'Carico…' : 'Cambia'}<input type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" disabled={!!inCarica} onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) impostaSchermata(d.id, f); }} /></label>
+                            {immagini[d.id] && d.immagine && <button type="button" className="mz-pill sm ghost" disabled={!!inCarica} onClick={() => impostaSchermata(d.id, null)}>Usa la predefinita</button>}
+                            <button type="button" className="mz-pill sm ghost danger" disabled={!!inCarica} onClick={() => impostaSchermata(d.id, d.immagine ? '' : null)}>Nascondi</button>
+                          </>
+                        ) : immagini[d.id] === '' && d.immagine ? (
+                          <button type="button" className="mz-pill sm ghost" disabled={!!inCarica} onClick={() => impostaSchermata(d.id, null)}>Mostra la schermata predefinita</button>
+                        ) : (
+                          <label className={`mz-pill sm ${d.schermata ? 'b' : 'ghost'}`}>
+                            {inCarica === d.id ? 'Carico…' : d.schermata ? `+ Schermata: ${d.schermata}` : '+ Schermata'}
+                            <input type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" disabled={!!inCarica} onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) impostaSchermata(d.id, f); }} />
+                          </label>
+                        )}
+                      </div>
+                    ) : d.schermata ? <p className="q-schermata-nota">Salva il questionario per caricare la schermata ({d.schermata}).</p> : null)}
+                    </div>
                   ))}
                 </div>
               )}
@@ -176,6 +226,8 @@ function Editor({ q, onAnnulla, onSalva }: { q: Partial<Q>; onAnnulla: () => voi
           );
         })}
       </div>
+      {erroreSchermata && <p role="alert" className="text-sm text-red-700 m-0">{erroreSchermata}</p>}
+      {conSchermate && q.id && <p className="text-xs m-0" style={{ color: 'var(--muted)' }}>Le schermate si salvano appena le carichi; gli studenti le vedono sotto la domanda e possono ingrandirle.</p>}
       <div className="flex flex-wrap justify-end gap-2">
         <button type="button" className="mz-pill ghost" onClick={onAnnulla}>Annulla</button>
         <button type="button" className="mz-pill b" disabled={scelte.length === 0 || titolo.trim().length < 2} onClick={() => onSalva({ ...q, titolo, intro, domande: scelte })}>Salva</button>

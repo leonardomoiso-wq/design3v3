@@ -10,11 +10,31 @@
 // Le domande hanno un id stabile (es. 'casi_scheda'), così i risultati si
 // confrontano tra corsi; il numero (Q1, Q2…) dipende da cosa si sceglie.
 
+// schermata: cosa mostra l'immagine della piattaforma sotto la domanda;
+// immagine: la schermata predefinita (in /public/questionario), che il
+// docente può sostituire o nascondere dal pannello
 export type Domanda =
-  | { id: string; tipo: 'scala'; testo: string; approfondimento?: string }
+  | { id: string; tipo: 'scala'; testo: string; approfondimento?: string; schermata?: string; immagine?: string }
   // più voci, ognuna con la sua scala da 1 a 5 (risposte in <id>__<voce>)
-  | { id: string; tipo: 'matrice'; testo: string; righe: { id: string; etichetta: string }[]; approfondimento?: string }
-  | { id: string; tipo: 'aperta'; testo: string };
+  | { id: string; tipo: 'matrice'; testo: string; righe: { id: string; etichetta: string }[]; approfondimento?: string; schermata?: string; immagine?: string }
+  | { id: string; tipo: 'aperta'; testo: string; schermata?: string; immagine?: string };
+
+// La schermata da mostrare: quella caricata dal docente, se c'è; "" = nascosta
+export const schermataDi = (d: Domanda, caricate?: Record<string, string>): string | null => {
+  const c = caricate?.[d.id];
+  if (c === '') return null;
+  return c || d.immagine || null;
+};
+
+// i sei passaggi del metodo di esplorazione (Q1 e momenti dell'AI)
+const PASSAGGI = [
+  { id: 'tema', etichetta: 'Esplorazione del tema' },
+  { id: 'futuri', etichetta: 'Analisi dei futuri possibili' },
+  { id: 'sottoambiti', etichetta: 'Analisi dei sotto-ambiti' },
+  { id: 'contesti', etichetta: 'Definizione dei possibili contesti di progetto' },
+  { id: 'concept', etichetta: 'Formulazione dei concept' },
+  { id: 'prototipazione', etichetta: 'Modellazione 3D o fisica' },
+];
 
 // chiave della risposta di una voce di una domanda a matrice
 export const chiaveRiga = (domanda: string, riga: string) => `${domanda}__${riga}`;
@@ -54,21 +74,16 @@ export const MODULI: Modulo[] = [
     domande: [
       {
         id: 'gen_approcci', tipo: 'matrice',
-        testo: 'Quanto ciascuno di questi approcci del corso ha reso il tuo apprendimento più concreto e applicabile alle sfide reali del design?',
-        righe: [
-          { id: 'tema', etichetta: 'Esplorazione del tema' },
-          { id: 'futuri', etichetta: 'Analisi dei futuri possibili' },
-          { id: 'sottoambiti', etichetta: 'Analisi dei sotto-ambiti' },
-          { id: 'contesti', etichetta: 'Definizione dei contesti di progetto' },
-          { id: 'concept', etichetta: 'Formulazione dei concept' },
-          { id: 'prototipazione', etichetta: 'Prototipazione' },
-        ],
-        approfondimento: 'Per gli approcci a cui hai dato 1 o 5, racconta cosa li ha resi così utili, o così poco utili.',
+        testo: 'Quanto ciascuno di questi passaggi del metodo di esplorazione ha reso il tuo apprendimento più concreto e applicabile alle sfide reali del design?',
+        righe: PASSAGGI,
+        approfondimento: 'Per i passaggi a cui hai dato 1 o 5, racconta cosa li ha resi così utili, o così poco utili.',
       },
       {
         id: 'gen_piattaforma', tipo: 'scala',
-        testo: 'Credi che usare la piattaforma per raccogliere, condividere e rivedere il lavoro abbia contribuito a migliorare il tuo coinvolgimento nel corso?',
-        approfondimento: 'Specifica cosa ha reso la piattaforma particolarmente utile o inadeguata per te.',
+        testo: 'Credi che usare Design Education Lab, la piattaforma del corso, per raccogliere, condividere e rivedere il lavoro abbia contribuito al tuo coinvolgimento nel corso?',
+        approfondimento: 'Specifica cosa della piattaforma ti è stato utile, o cosa non ha funzionato per te.',
+        schermata: 'la home del corso con le attività',
+        immagine: '/questionario/q-piattaforma.jpg',
       },
     ],
   },
@@ -100,6 +115,8 @@ export const MODULI: Modulo[] = [
         id: 'casi_revisione', tipo: 'scala',
         testo: 'Quanto sei stato soddisfatto, a livello personale, della revisione tra pari e del voto in aula sui casi studio?',
         approfondimento: 'Quali aspetti della revisione e del voto in aula ti hanno soddisfatto o deluso, e perché?',
+        schermata: 'il voto in aula',
+        immagine: '/questionario/q-voto.jpg',
       },
     ],
   },
@@ -113,11 +130,15 @@ export const MODULI: Modulo[] = [
         id: 'hmw_formula', tipo: 'scala',
         testo: 'Credi che comporre le domande con la formula «Come potremmo … per … così che …?» ti abbia aiutato a definire meglio il problema?',
         approfondimento: 'Specifica cosa ha reso la formula particolarmente utile o inadeguata per te.',
+        schermata: 'la formula a spazi delle domande',
+        immagine: '/questionario/q-formula.jpg',
       },
       {
         id: 'hmw_wall', tipo: 'scala',
         testo: 'Credi che leggere insieme le domande sul wall, ritoccarle e chiederne una nuova lettura abbia migliorato la qualità delle vostre domande?',
         approfondimento: 'Specifica come il wall e il confronto in aula hanno influenzato positivamente o negativamente le vostre domande.',
+        schermata: 'il wall delle domande',
+        immagine: '/questionario/q-wall.jpg',
       },
     ],
   },
@@ -149,6 +170,8 @@ export const MODULI: Modulo[] = [
         id: 'ai_prompt', tipo: 'scala',
         testo: 'Credi che il configuratore del prompt ti abbia aiutato a capire come scrivere un prompt efficace?',
         approfondimento: 'Specifica cosa del configuratore ti è stato utile, o cosa ti è mancato.',
+        schermata: 'il configuratore del prompt',
+        immagine: '/questionario/q-configuratore.jpg',
       },
       {
         id: 'ai_fedelta', tipo: 'scala',
@@ -156,8 +179,13 @@ export const MODULI: Modulo[] = [
         approfondimento: 'Descrivi cosa l\'AI ha aggiunto, perso o cambiato rispetto agli sketch.',
       },
       {
-        id: 'ai_valore', tipo: 'scala',
-        testo: 'Quanto le immagini generate hanno aggiunto valore agli sketch (comunicare meglio l\'idea, scoprire varianti, rendere il concept più credibile)?',
+        id: 'ai_valore', tipo: 'matrice',
+        testo: 'Quanto le immagini generate hanno aggiunto valore agli sketch su ciascuno di questi aspetti?',
+        righe: [
+          { id: 'comunicare', etichetta: 'Comunicare meglio l\'idea' },
+          { id: 'varianti', etichetta: 'Scoprire varianti del concept' },
+          { id: 'credibile', etichetta: 'Rendere il concept più credibile' },
+        ],
         approfondimento: 'Fai un esempio di un\'immagine generata che ha migliorato, o peggiorato, uno sketch.',
       },
       {
@@ -171,15 +199,13 @@ export const MODULI: Modulo[] = [
         approfondimento: 'Spiega perché.',
       },
       {
-        id: 'ai_modo', tipo: 'scala',
-        testo: 'Ritieni che questo approccio (l\'AI come passo dopo lo sketch a mano, non al suo posto) sia un modo corretto di introdurla nella didattica del design?',
-        approfondimento: 'Spiega cosa cambieresti nel modo in cui l\'abbiamo introdotta.',
-      },
-      {
-        id: 'ai_momenti', tipo: 'aperta',
-        testo: 'Avresti voluto usare l\'AI generativa anche in altri momenti del percorso, per esempio nell\'esplorazione del tema, nell\'analisi dei futuri o dei sotto-ambiti, nella definizione dei contesti, nei concept o nella prototipazione? In quali, e per fare cosa?',
+        id: 'ai_momenti', tipo: 'matrice',
+        testo: 'In quali altri momenti del percorso avresti voluto usare strumenti e metodi di AI proposti nel corso?',
+        righe: PASSAGGI,
+        approfondimento: 'Per i momenti a cui hai dato 1 o 5, spiega perché, e cosa cambieresti nel modo in cui abbiamo introdotto l\'AI.',
       },
       { id: 'ai_futuro', tipo: 'aperta', testo: 'Come pensi di usare l\'AI generativa nei tuoi prossimi progetti?' },
+      { id: 'ai_criticita', tipo: 'aperta', testo: 'Quali vincoli e criticità vedi nell\'uso di strumenti di AI nel flusso di lavoro del designer?' },
     ],
   },
   {
@@ -187,10 +213,9 @@ export const MODULI: Modulo[] = [
     titolo: 'Le tue parole',
     descrizione: 'Risposte aperte, come Q14–Q17 nel modello.',
     domande: [
-      { id: 'ap_obiettivo', tipo: 'aperta', testo: 'Come hai interpretato l\'obiettivo delle attività quando le abbiamo presentate all\'inizio?' },
       { id: 'ap_esempi', tipo: 'aperta', testo: 'Potresti fornire esempi di come le attività hanno influenzato, positivamente o negativamente, il vostro progetto e il tuo apprendimento?' },
       { id: 'ap_positivo', tipo: 'aperta', testo: 'Quali elementi del corso ti hanno lasciato una sensazione positiva, e perché?' },
-      { id: 'ap_migliorare', tipo: 'aperta', testo: 'Quali aspetti della piattaforma andrebbero migliorati per renderla più semplice da usare e più coinvolgente?' },
+      { id: 'ap_migliorare', tipo: 'aperta', testo: 'Quali aspetti della piattaforma andrebbero migliorati per renderla più coinvolgente e più semplice da usare?' },
     ],
   },
 ];
@@ -209,9 +234,9 @@ export type Voce = { modulo: Modulo; domande: { domanda: Domanda; numero: string
 // nell'ordine dei moduli, numerate Q1, Q2…
 // La prima domanda era una scala unica (gen_concreto): ora è la matrice
 // degli approcci. I questionari già creati la mostrano al suo posto.
-const SOSTITUITE: Record<string, string> = { gen_concreto: 'gen_approcci' };
+const SOSTITUITE: Record<string, string> = { gen_concreto: 'gen_approcci', ai_modo: 'ai_momenti' };
 // Domande nate dopo: entrano nei questionari che hanno già quella accanto
-const INSIEME_A: Record<string, string[]> = { ai_modo: ['ai_momenti'] };
+const INSIEME_A: Record<string, string[]> = { ai_futuro: ['ai_criticita'] };
 
 // Le domande di un questionario aggiornate alla versione attuale
 export function normalizzaScelte(scelte: string[]): string[] {

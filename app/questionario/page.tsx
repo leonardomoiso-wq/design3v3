@@ -2,13 +2,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 import { Solidi } from '@/components/moiso/Moiso';
-import { INTRO_PREDEFINITA, SCALA, chiaveRiga, chiedeApprofondimento, componi, valutazioni, type Risposte } from '@/lib/questionari';
+import { INTRO_PREDEFINITA, SCALA, chiaveRiga, chiedeApprofondimento, componi, schermataDi, valutazioni, type Risposte } from '@/lib/questionari';
 
 // Questionario anonimo, aperto da un link diretto (/questionario?q=<id>):
 // non serve accedere al corso e non si salvano nome, team o dispositivo.
 // Sullo stesso dispositivo si può riaprire e correggere quanto inviato.
 
-type Info = { id: string; titolo: string; intro: string | null; domande: string[]; aperto: boolean; corso_nome: string };
+type Info = { id: string; titolo: string; intro: string | null; domande: string[]; aperto: boolean; corso_nome: string; immagini?: Record<string, string> };
 type Mio = { id: string; token: string };
 
 const chiaveBozza = (q: string) => `edu_questionario_bozza_${q}`;
@@ -31,10 +31,13 @@ export default function QuestionarioPage() {
     const q = new URLSearchParams(window.location.search).get('q');
     setId(q);
     if (!q) { setInfo(null); return; }
-    supabase.rpc('info_questionario', { p_id: q }).then(({ data, error }) => {
+    // con le schermate (migrazione 20261028); se manca, senza
+    (async () => {
+      let { data, error } = await supabase.rpc('info_questionario_v2', { p_id: q });
+      if (error) ({ data, error } = await supabase.rpc('info_questionario', { p_id: q }));
       const r = (Array.isArray(data) ? data[0] : data) as Info | undefined;
       setInfo(error || !r ? null : r);
-    });
+    })();
     const inviato = leggi<Mio>(chiaveInvio(q));
     if (inviato) { setMio(inviato); setStato('grazie'); }
     setRisposte(leggi<Risposte>(chiaveBozza(q)) || {});
@@ -159,6 +162,13 @@ export default function QuestionarioPage() {
               return (
                 <div key={domanda.id} role="group" aria-labelledby={`t-${domanda.id}`} className={`q-domanda ${fatta ? 'risposta' : ''}`}>
                   <p id={`t-${domanda.id}`} className="q-testo"><span className="q-numero">{numero}</span>{domanda.testo}</p>
+                  {schermataDi(domanda, info.immagini) && (
+                    <a className="q-schermata" href={schermataDi(domanda, info.immagini)!} target="_blank" rel="noreferrer" aria-label="Apri la schermata in grande">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={schermataDi(domanda, info.immagini)!} alt={`Schermata della piattaforma: ${domanda.schermata || 'la sessione a cui si riferisce la domanda'}`} loading="lazy" />
+                      <span>La schermata a cui si riferisce la domanda · tocca per ingrandire</span>
+                    </a>
+                  )}
                   {domanda.tipo === 'matrice' ? (
                     <>
                       <p className="q-matrice-guida">Una valutazione per ogni voce, da 1 (per niente) a 5 (molto).</p>
