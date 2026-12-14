@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 import { Solidi } from '@/components/moiso/Moiso';
-import { INTRO_PREDEFINITA, SCALA, chiedeApprofondimento, componi, type Risposte } from '@/lib/questionari';
+import { INTRO_PREDEFINITA, SCALA, chiaveRiga, chiedeApprofondimento, componi, valutazioni, type Risposte } from '@/lib/questionari';
 
 // Questionario anonimo, aperto da un link diretto (/questionario?q=<id>):
 // non serve accedere al corso e non si salvano nome, team o dispositivo.
@@ -41,9 +41,11 @@ export default function QuestionarioPage() {
   }, []);
 
   const voci = useMemo(() => componi(info?.domande || []), [info]);
-  const daScala = voci.flatMap(v => v.domande).filter(d => d.domanda.tipo === 'scala');
-  const date = daScala.filter(d => typeof risposte[d.domanda.id] === 'number').length;
-  const completo = daScala.length > 0 && date === daScala.length;
+  // ogni valutazione da 1 a 5 da dare: una per domanda a scala, una per voce di matrice
+  const daDare = useMemo(() => valutazioni(info?.domande || []), [info]);
+  const daScala = daDare;
+  const date = daDare.filter(k => typeof risposte[k] === 'number').length;
+  const completo = daDare.length > 0 && date === daDare.length;
 
   const imposta = (chiave: string, valore: number | string) => {
     setRisposte(prev => {
@@ -65,6 +67,12 @@ export default function QuestionarioPage() {
         pulite[domanda.id] = r;
         const perche = risposte[`${domanda.id}__perche`];
         if (domanda.approfondimento && chiedeApprofondimento(r) && typeof perche === 'string' && perche.trim()) pulite[`${domanda.id}__perche`] = perche.trim();
+      }
+      if (domanda.tipo === 'matrice') {
+        const voti = domanda.righe.map(riga => risposte[chiaveRiga(domanda.id, riga.id)]);
+        domanda.righe.forEach((riga, i) => { if (typeof voti[i] === 'number') pulite[chiaveRiga(domanda.id, riga.id)] = voti[i]; });
+        const perche = risposte[`${domanda.id}__perche`];
+        if (domanda.approfondimento && voti.some(chiedeApprofondimento) && typeof perche === 'string' && perche.trim()) pulite[`${domanda.id}__perche`] = perche.trim();
       }
       if (domanda.tipo === 'aperta' && typeof r === 'string' && r.trim()) pulite[domanda.id] = r.trim();
     }
@@ -145,10 +153,46 @@ export default function QuestionarioPage() {
             {v.domande.map(({ domanda, numero }) => {
               const valore = risposte[domanda.id];
               const perche = `${domanda.id}__perche`;
+              const fatta = domanda.tipo === 'matrice'
+                ? domanda.righe.every(r => typeof risposte[chiaveRiga(domanda.id, r.id)] === 'number')
+                : typeof valore === 'number';
               return (
-                <div key={domanda.id} role="group" aria-labelledby={`t-${domanda.id}`} className={`q-domanda ${typeof valore === 'number' ? 'risposta' : ''}`}>
+                <div key={domanda.id} role="group" aria-labelledby={`t-${domanda.id}`} className={`q-domanda ${fatta ? 'risposta' : ''}`}>
                   <p id={`t-${domanda.id}`} className="q-testo"><span className="q-numero">{numero}</span>{domanda.testo}</p>
-                  {domanda.tipo === 'scala' ? (
+                  {domanda.tipo === 'matrice' ? (
+                    <>
+                      <p className="q-matrice-guida">Una valutazione per ogni voce, da 1 (per niente) a 5 (molto).</p>
+                      <div className="q-matrice">
+                        <div className="q-matrice-testa" aria-hidden="true">
+                          <span />
+                          {SCALA.map(s => <span key={s.valore}><b>{s.valore}</b>{s.etichetta}</span>)}
+                        </div>
+                        {domanda.righe.map(riga => {
+                          const k = chiaveRiga(domanda.id, riga.id);
+                          const v = risposte[k];
+                          return (
+                            <div key={riga.id} className={`q-matrice-riga ${typeof v === 'number' ? 'fatta' : ''}`} role="radiogroup" aria-label={`${riga.etichetta}: da 1 a 5`}>
+                              <span className="q-matrice-voce">{riga.etichetta}</span>
+                              {SCALA.map(s => (
+                                <button key={s.valore} type="button" role="radio" aria-checked={v === s.valore} aria-label={`${s.valore}, ${s.etichetta}`} className={`q-voto q-voto-piccolo ${v === s.valore ? 'on' : ''}`} onClick={() => imposta(k, s.valore)}>
+                                  <b>{s.valore}</b>
+                                </button>
+                              ))}
+                            </div>
+                          );
+                        })}
+                      </div>
+                      <div className="q-scala-estremi" aria-hidden="true"><span>1 · Per niente</span><span>5 · Molto</span></div>
+                      {domanda.approfondimento && domanda.righe.some(r => chiedeApprofondimento(risposte[chiaveRiga(domanda.id, r.id)])) && (
+                        <Perche
+                          numero={`${numero}.1`}
+                          domanda={domanda.approfondimento}
+                          valore={(risposte[perche] as string) || ''}
+                          onCambia={t => imposta(perche, t)}
+                        />
+                      )}
+                    </>
+                  ) : domanda.tipo === 'scala' ? (
                     <>
                       <div className="q-scala" role="radiogroup" aria-label={`${numero}: da 1 a 5`}>
                         {SCALA.map(s => (

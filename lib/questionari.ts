@@ -12,7 +12,12 @@
 
 export type Domanda =
   | { id: string; tipo: 'scala'; testo: string; approfondimento?: string }
+  // più voci, ognuna con la sua scala da 1 a 5 (risposte in <id>__<voce>)
+  | { id: string; tipo: 'matrice'; testo: string; righe: { id: string; etichetta: string }[]; approfondimento?: string }
   | { id: string; tipo: 'aperta'; testo: string };
+
+// chiave della risposta di una voce di una domanda a matrice
+export const chiaveRiga = (domanda: string, riga: string) => `${domanda}__${riga}`;
 
 export type Modulo = {
   id: string;
@@ -48,9 +53,17 @@ export const MODULI: Modulo[] = [
     descrizione: 'L\'approccio del corso nel suo insieme.',
     domande: [
       {
-        id: 'gen_concreto', tipo: 'scala',
-        testo: 'Ritieni che l\'approccio adottato nel corso abbia reso l\'apprendimento più concreto e direttamente applicabile alle sfide del design nella vita reale?',
-        approfondimento: 'Spiega quali aspetti hanno influenzato la tua esperienza di apprendimento, positivamente o negativamente.',
+        id: 'gen_approcci', tipo: 'matrice',
+        testo: 'Quanto ciascuno di questi approcci del corso ha reso il tuo apprendimento più concreto e applicabile alle sfide reali del design?',
+        righe: [
+          { id: 'tema', etichetta: 'Esplorazione del tema' },
+          { id: 'futuri', etichetta: 'Analisi dei futuri possibili' },
+          { id: 'sottoambiti', etichetta: 'Analisi dei sotto-ambiti' },
+          { id: 'contesti', etichetta: 'Definizione dei contesti di progetto' },
+          { id: 'concept', etichetta: 'Formulazione dei concept' },
+          { id: 'prototipazione', etichetta: 'Prototipazione' },
+        ],
+        approfondimento: 'Per gli approcci a cui hai dato 1 o 5, racconta cosa li ha resi così utili, o così poco utili.',
       },
       {
         id: 'gen_piattaforma', tipo: 'scala',
@@ -190,8 +203,12 @@ export type Voce = { modulo: Modulo; domande: { domanda: Domanda; numero: string
 
 // Il questionario così come lo vede lo studente: solo le domande scelte,
 // nell'ordine dei moduli, numerate Q1, Q2…
+// La prima domanda era una scala unica (gen_concreto): ora è la matrice
+// degli approcci. I questionari già creati la mostrano al suo posto.
+const SOSTITUITE: Record<string, string> = { gen_concreto: 'gen_approcci' };
+
 export function componi(scelte: string[]): Voce[] {
-  const set = new Set(scelte);
+  const set = new Set(scelte.map(id => SOSTITUITE[id] || id));
   let n = 0;
   return MODULI
     .map(modulo => ({ modulo, domande: modulo.domande.filter(d => set.has(d.id)).map(domanda => ({ domanda, numero: `Q${++n}` })) }))
@@ -201,9 +218,18 @@ export function componi(scelte: string[]): Voce[] {
 // Colonne per risultati e CSV: domanda e, se c'è, il suo approfondimento
 export function colonne(scelte: string[]): { chiave: string; numero: string; testo: string; tipo: 'scala' | 'testo' }[] {
   return componi(scelte).flatMap(v => v.domande.flatMap(({ domanda, numero }) => [
-    { chiave: domanda.id, numero, testo: domanda.testo, tipo: domanda.tipo === 'scala' ? 'scala' as const : 'testo' as const },
-    ...(domanda.tipo === 'scala' && domanda.approfondimento ? [{ chiave: `${domanda.id}__perche`, numero: `${numero}.1`, testo: domanda.approfondimento, tipo: 'testo' as const }] : []),
+    ...(domanda.tipo === 'matrice'
+      ? domanda.righe.map(r => ({ chiave: chiaveRiga(domanda.id, r.id), numero, testo: r.etichetta, tipo: 'scala' as const }))
+      : [{ chiave: domanda.id, numero, testo: domanda.testo, tipo: domanda.tipo === 'scala' ? 'scala' as const : 'testo' as const }]),
+    ...(domanda.tipo !== 'aperta' && domanda.approfondimento ? [{ chiave: `${domanda.id}__perche`, numero: `${numero}.1`, testo: domanda.approfondimento, tipo: 'testo' as const }] : []),
   ]));
+}
+
+// Valutazioni da 1 a 5 che lo studente deve dare (una per domanda a scala,
+// una per ogni voce di una matrice)
+export function valutazioni(scelte: string[]): string[] {
+  return componi(scelte).flatMap(v => v.domande.flatMap(({ domanda }) =>
+    domanda.tipo === 'scala' ? [domanda.id] : domanda.tipo === 'matrice' ? domanda.righe.map(r => chiaveRiga(domanda.id, r.id)) : []));
 }
 
 export type Risposte = Record<string, number | string>;

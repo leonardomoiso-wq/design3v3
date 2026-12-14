@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 import { useDocente } from '@/lib/docente-context';
 import { QR } from '@/components/moiso/QR';
-import { INTRO_PREDEFINITA, MODULI, SCALA, colonne, componi, domandePredefinite, type Risposte } from '@/lib/questionari';
+import { INTRO_PREDEFINITA, MODULI, SCALA, chiaveRiga, colonne, componi, domandePredefinite, type Risposte } from '@/lib/questionari';
 import { scaricaCsv, slugCsv } from '@/lib/csv';
 
 // Questionari anonimi del corso: si compongono scegliendo le domande
@@ -128,7 +128,7 @@ export default function QuestionariDocente() {
 function Editor({ q, onAnnulla, onSalva }: { q: Partial<Q>; onAnnulla: () => void; onSalva: (q: Partial<Q>) => void }) {
   const [titolo, setTitolo] = useState(q.titolo || '');
   const [intro, setIntro] = useState(q.intro ?? INTRO_PREDEFINITA.join('\n'));
-  const [scelte, setScelte] = useState<string[]>(q.domande || []);
+  const [scelte, setScelte] = useState<string[]>((q.domande || []).map(id => (id === 'gen_concreto' ? 'gen_approcci' : id)));
   const set = new Set(scelte);
   const numeri = useMemo(() => Object.fromEntries(componi(scelte).flatMap(v => v.domande.map(d => [d.domanda.id, d.numero]))), [scelte]);
   const tutteLe = (ids: string[], on: boolean) => setScelte(prev => {
@@ -167,7 +167,7 @@ function Editor({ q, onAnnulla, onSalva }: { q: Partial<Q>; onAnnulla: () => voi
                     <label key={d.id} className={set.has(d.id) ? '' : 'spenta'}>
                       <input type="checkbox" checked={set.has(d.id)} onChange={e => tutteLe([d.id], e.target.checked)} />
                       <span className="q-numero">{numeri[d.id] || '—'}</span>
-                      <span>{d.testo}{d.tipo === 'aperta' ? <em> · aperta</em> : d.approfondimento ? <em> · con il perché su 1 e 5</em> : null}</span>
+                      <span>{d.testo}{d.tipo === 'aperta' ? <em> · aperta</em> : d.tipo === 'matrice' ? <em> · matrice: {d.righe.length} voci, ognuna da 1 a 5</em> : d.approfondimento ? <em> · con il perché su 1 e 5</em> : null}</span>
                     </label>
                   ))}
                 </div>
@@ -193,11 +193,15 @@ function Risultati({ q, corsoId, passcode, nomeCorso }: { q: Q; corsoId: string;
   const voci = componi(q.domande);
   const col = colonne(q.domande);
 
+  // risposte a domande che non sono più nel questionario (es. la vecchia Q1 a scala)
+  const note = new Set(col.map(c => c.chiave));
+  const altre = Array.from(new Set((righe || []).flatMap(r => Object.keys(r.risposte)))).filter(k => !note.has(k));
+
   const esporta = () => {
     if (!righe) return;
     scaricaCsv(`questionario-${slugCsv(nomeCorso)}-${slugCsv(q.titolo)}`,
-      ['Risposta', 'Inviata il', ...col.map(c => `${c.numero} ${c.testo}`)],
-      righe.map((r, i) => [i + 1, new Date(r.created_at).toLocaleString('it-IT'), ...col.map(c => r.risposte[c.chiave] ?? '')]));
+      ['Risposta', 'Inviata il', ...col.map(c => `${c.numero} ${c.testo}`), ...altre.map(k => `Altra risposta: ${k}`)],
+      righe.map((r, i) => [i + 1, new Date(r.created_at).toLocaleString('it-IT'), ...col.map(c => r.risposte[c.chiave] ?? ''), ...altre.map(k => r.risposte[k] ?? '')]));
   };
 
   if (!righe) return <p className="mz-mono mz-breathe">Carico le risposte…</p>;
@@ -220,6 +224,38 @@ function Risultati({ q, corsoId, passcode, nomeCorso }: { q: Q; corsoId: string;
                   <summary><span className="q-numero">{numero}</span>{domanda.testo} <span className="mz-mono">({testi.length})</span></summary>
                   <ul className="q-citazioni">{testi.map((t, i) => <li key={i}>{t}</li>)}</ul>
                 </details>
+              );
+            }
+            if (domanda.tipo === 'matrice') {
+              const perche = righe.map(r => r.risposte[`${domanda.id}__perche`]).filter((t): t is string => typeof t === 'string' && !!t.trim());
+              return (
+                <div key={domanda.id} className="q-ris-domanda">
+                  <p className="m-0"><span className="q-numero">{numero}</span>{domanda.testo}</p>
+                  <div className="q-ris-matrice">
+                    {domanda.righe.map(riga => {
+                      const k = chiaveRiga(domanda.id, riga.id);
+                      const vv = righe.map(r => r.risposte[k]).filter((x): x is number => typeof x === 'number');
+                      const m = vv.length ? vv.reduce((a, b) => a + b, 0) / vv.length : 0;
+                      const cc = SCALA.map(sc => vv.filter(x => x === sc.valore).length);
+                      return (
+                        <div key={riga.id} className="q-ris-matrice-riga">
+                          <span>{riga.etichetta}</span>
+                          <span className="q-pila" role="img" aria-label={SCALA.map((sc, i) => `${sc.etichetta}: ${cc[i]}`).join(', ')}>
+                            {SCALA.map((sc, i) => cc[i] > 0 && <i key={sc.valore} className={`v${sc.valore}`} style={{ flexGrow: cc[i] }} title={`${sc.valore} · ${sc.etichetta}: ${cc[i]}`}>{cc[i]}</i>)}
+                          </span>
+                          <strong className="q-media" style={{ fontSize: 26 }} title="Media da 1 a 5">{vv.length ? m.toFixed(1).replace('.', ',') : '—'}</strong>
+                        </div>
+                      );
+                    })}
+                    <div className="q-pila-legenda" aria-hidden="true">{SCALA.map(sc => <span key={sc.valore}><i className={`v${sc.valore}`} />{sc.valore} · {sc.etichetta}</span>)}</div>
+                  </div>
+                  {perche.length > 0 && (
+                    <details>
+                      <summary className="mz-mono" style={{ cursor: 'pointer' }}>{numero}.1 · i perché ({perche.length})</summary>
+                      <ul className="q-citazioni">{perche.map((t, i) => <li key={i}>{t}</li>)}</ul>
+                    </details>
+                  )}
+                </div>
               );
             }
             const valori = righe.map(r => r.risposte[domanda.id]).filter((x): x is number => typeof x === 'number');
