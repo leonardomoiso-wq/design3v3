@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 import { useDocente } from '@/lib/docente-context';
 import { QR } from '@/components/moiso/QR';
-import { INTRO_PREDEFINITA, MODULI, SCALA, chiaveRiga, colonne, componi, domandePredefinite, type Risposte } from '@/lib/questionari';
+import { INTRO_PREDEFINITA, MODULI, SCALA, chiaveRiga, colonne, componi, domandePredefinite, normalizzaScelte, type Risposte } from '@/lib/questionari';
 import { scaricaCsv, slugCsv } from '@/lib/csv';
 
 // Questionari anonimi del corso: si compongono scegliendo le domande
@@ -128,7 +128,7 @@ export default function QuestionariDocente() {
 function Editor({ q, onAnnulla, onSalva }: { q: Partial<Q>; onAnnulla: () => void; onSalva: (q: Partial<Q>) => void }) {
   const [titolo, setTitolo] = useState(q.titolo || '');
   const [intro, setIntro] = useState(q.intro ?? INTRO_PREDEFINITA.join('\n'));
-  const [scelte, setScelte] = useState<string[]>((q.domande || []).map(id => (id === 'gen_concreto' ? 'gen_approcci' : id)));
+  const [scelte, setScelte] = useState<string[]>(normalizzaScelte(q.domande || []));
   const set = new Set(scelte);
   const numeri = useMemo(() => Object.fromEntries(componi(scelte).flatMap(v => v.domande.map(d => [d.domanda.id, d.numero]))), [scelte]);
   const tutteLe = (ids: string[], on: boolean) => setScelte(prev => {

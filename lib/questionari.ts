@@ -168,12 +168,16 @@ export const MODULI: Modulo[] = [
       {
         id: 'ai_introdurre', tipo: 'scala',
         testo: 'Credi che l\'AI generativa sia uno strumento da introdurre maggiormente nei corsi di design?',
-        approfondimento: 'Spiega perché, e in quali momenti del progetto la useresti.',
+        approfondimento: 'Spiega perché.',
       },
       {
         id: 'ai_modo', tipo: 'scala',
         testo: 'Ritieni che questo approccio (l\'AI come passo dopo lo sketch a mano, non al suo posto) sia un modo corretto di introdurla nella didattica del design?',
         approfondimento: 'Spiega cosa cambieresti nel modo in cui l\'abbiamo introdotta.',
+      },
+      {
+        id: 'ai_momenti', tipo: 'aperta',
+        testo: 'Avresti voluto usare l\'AI generativa anche in altri momenti del percorso, per esempio nell\'esplorazione del tema, nell\'analisi dei futuri o dei sotto-ambiti, nella definizione dei contesti, nei concept o nella prototipazione? In quali, e per fare cosa?',
       },
       { id: 'ai_futuro', tipo: 'aperta', testo: 'Come pensi di usare l\'AI generativa nei tuoi prossimi progetti?' },
     ],
@@ -206,9 +210,18 @@ export type Voce = { modulo: Modulo; domande: { domanda: Domanda; numero: string
 // La prima domanda era una scala unica (gen_concreto): ora è la matrice
 // degli approcci. I questionari già creati la mostrano al suo posto.
 const SOSTITUITE: Record<string, string> = { gen_concreto: 'gen_approcci' };
+// Domande nate dopo: entrano nei questionari che hanno già quella accanto
+const INSIEME_A: Record<string, string[]> = { ai_modo: ['ai_momenti'] };
+
+// Le domande di un questionario aggiornate alla versione attuale
+export function normalizzaScelte(scelte: string[]): string[] {
+  const set = new Set(scelte.map(id => SOSTITUITE[id] || id));
+  for (const id of Array.from(set)) for (const altra of INSIEME_A[id] || []) set.add(altra);
+  return MODULI.flatMap(m => m.domande.map(d => d.id)).filter(id => set.has(id));
+}
 
 export function componi(scelte: string[]): Voce[] {
-  const set = new Set(scelte.map(id => SOSTITUITE[id] || id));
+  const set = new Set(normalizzaScelte(scelte));
   let n = 0;
   return MODULI
     .map(modulo => ({ modulo, domande: modulo.domande.filter(d => set.has(d.id)).map(domanda => ({ domanda, numero: `Q${++n}` })) }))
