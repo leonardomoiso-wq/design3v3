@@ -32,8 +32,16 @@ const SEZIONE_ATENEI = { href: '/teacher/atenei', etichetta: '🏛️ Atenei' };
 
 async function corsiPerPassword(passwords: string[]): Promise<CorsoDocente[]> {
   const mappa = new Map<string, CorsoDocente>();
-  for (const pw of passwords) {
-    const { data, error } = await supabase.rpc('docente_accedi', { p_passcode: pw });
+  for (const scritta of passwords) {
+    // Un telefono o un gestore di password a volte aggiunge uno spazio
+    // all'inizio o alla fine: se così la password non apre nulla, si
+    // riprova senza spazi.
+    let pw = scritta;
+    let { data, error } = await supabase.rpc('docente_accedi', { p_passcode: pw });
+    if (!error && Array.isArray(data) && data.length === 0 && scritta.trim() && scritta.trim() !== scritta) {
+      pw = scritta.trim();
+      ({ data, error } = await supabase.rpc('docente_accedi', { p_passcode: pw }));
+    }
     if (error || !data) continue;
     for (const riga of data as any[]) {
       const esistente = mappa.get(riga.id);
@@ -56,6 +64,9 @@ function FormPassword({ onEntra, errore, inCorso, etichettaPulsante }: { onEntra
         <input
           id="docente-password"
           type="password"
+          autoCapitalize="none"
+          autoCorrect="off"
+          spellCheck={false}
           value={pw}
           onChange={e => setPw(e.target.value)}
           placeholder="Password..."
