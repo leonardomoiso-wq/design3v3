@@ -190,7 +190,7 @@ export const MODULI: Modulo[] = [
       { id: 'ap_obiettivo', tipo: 'aperta', testo: 'Come hai interpretato l\'obiettivo delle attività quando le abbiamo presentate all\'inizio?' },
       { id: 'ap_esempi', tipo: 'aperta', testo: 'Potresti fornire esempi di come le attività hanno influenzato, positivamente o negativamente, il vostro progetto e il tuo apprendimento?' },
       { id: 'ap_positivo', tipo: 'aperta', testo: 'Quali elementi del corso ti hanno lasciato una sensazione positiva, e perché?' },
-      { id: 'ap_migliorare', tipo: 'aperta', testo: 'Quali aspetti andrebbero migliorati per rendere l\'esperienza più coinvolgente e soddisfacente?' },
+      { id: 'ap_migliorare', tipo: 'aperta', testo: 'Quali aspetti della piattaforma andrebbero migliorati per renderla più semplice da usare e più coinvolgente?' },
     ],
   },
 ];
