@@ -8,7 +8,7 @@ import { INTRO_PREDEFINITA, SCALA, chiaveRiga, chiedeApprofondimento, componi, s
 // non serve accedere al corso e non si salvano nome, team o dispositivo.
 // Sullo stesso dispositivo si può riaprire e correggere quanto inviato.
 
-type Info = { id: string; titolo: string; intro: string | null; domande: string[]; aperto: boolean; corso_nome: string; immagini?: Record<string, string> };
+type Info = { id: string; titolo: string; intro: string | null; domande: string[]; aperto: boolean; corso_nome: string; immagini?: Record<string, string>; testi?: Record<string, string> };
 type Mio = { id: string; token: string };
 
 const chiaveBozza = (q: string) => `edu_questionario_bozza_${q}`;
@@ -33,7 +33,9 @@ export default function QuestionarioPage() {
     if (!q) { setInfo(null); return; }
     // con le schermate (migrazione 20261028); se manca, senza
     (async () => {
-      let { data, error } = await supabase.rpc('info_questionario_v2', { p_id: q });
+      // con testi corretti (20261029) e schermate (20261028); se mancano, senza
+      let { data, error } = await supabase.rpc('info_questionario_v3', { p_id: q });
+      if (error) ({ data, error } = await supabase.rpc('info_questionario_v2', { p_id: q }));
       if (error) ({ data, error } = await supabase.rpc('info_questionario', { p_id: q }));
       const r = (Array.isArray(data) ? data[0] : data) as Info | undefined;
       setInfo(error || !r ? null : r);
@@ -43,7 +45,7 @@ export default function QuestionarioPage() {
     setRisposte(leggi<Risposte>(chiaveBozza(q)) || {});
   }, []);
 
-  const voci = useMemo(() => componi(info?.domande || []), [info]);
+  const voci = useMemo(() => componi(info?.domande || [], info?.testi), [info]);
   // ogni valutazione da 1 a 5 da dare: una per domanda a scala, una per voce di matrice
   const daDare = useMemo(() => valutazioni(info?.domande || []), [info]);
   const daScala = daDare;

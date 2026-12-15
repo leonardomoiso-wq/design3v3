@@ -245,17 +245,34 @@ export function normalizzaScelte(scelte: string[]): string[] {
   return MODULI.flatMap(m => m.domande.map(d => d.id)).filter(id => set.has(id));
 }
 
-export function componi(scelte: string[]): Voce[] {
+// Testi corretti dal docente per un questionario (questionari.testi):
+// <id> = testo, <id>__approfondimento, <id>__<voce> = voce di una matrice
+export type Testi = Record<string, string>;
+export const chiaveApprofondimento = (id: string) => `${id}__approfondimento`;
+
+export function applicaTesti(d: Domanda, testi?: Testi): Domanda {
+  if (!testi) return d;
+  const testo = testi[d.id] || d.testo;
+  if (d.tipo === 'aperta') return { ...d, testo };
+  const approfondimento = testi[chiaveApprofondimento(d.id)] || d.approfondimento;
+  if (d.tipo === 'matrice') return { ...d, testo, approfondimento, righe: d.righe.map(r => ({ ...r, etichetta: testi[chiaveRiga(d.id, r.id)] || r.etichetta })) };
+  return { ...d, testo, approfondimento };
+}
+
+// vero se il docente ha corretto qualcosa di questa domanda
+export const testiCorretti = (id: string, testi?: Testi) => !!testi && Object.keys(testi).some(k => k === id || k.startsWith(`${id}__`));
+
+export function componi(scelte: string[], testi?: Testi): Voce[] {
   const set = new Set(normalizzaScelte(scelte));
   let n = 0;
   return MODULI
-    .map(modulo => ({ modulo, domande: modulo.domande.filter(d => set.has(d.id)).map(domanda => ({ domanda, numero: `Q${++n}` })) }))
+    .map(modulo => ({ modulo, domande: modulo.domande.filter(d => set.has(d.id)).map(domanda => ({ domanda: applicaTesti(domanda, testi), numero: `Q${++n}` })) }))
     .filter(v => v.domande.length > 0);
 }
 
 // Colonne per risultati e CSV: domanda e, se c'è, il suo approfondimento
-export function colonne(scelte: string[]): { chiave: string; numero: string; testo: string; tipo: 'scala' | 'testo' }[] {
-  return componi(scelte).flatMap(v => v.domande.flatMap(({ domanda, numero }) => [
+export function colonne(scelte: string[], testi?: Testi): { chiave: string; numero: string; testo: string; tipo: 'scala' | 'testo' }[] {
+  return componi(scelte, testi).flatMap(v => v.domande.flatMap(({ domanda, numero }) => [
     ...(domanda.tipo === 'matrice'
       ? domanda.righe.map(r => ({ chiave: chiaveRiga(domanda.id, r.id), numero, testo: r.etichetta, tipo: 'scala' as const }))
       : [{ chiave: domanda.id, numero, testo: domanda.testo, tipo: domanda.tipo === 'scala' ? 'scala' as const : 'testo' as const }]),

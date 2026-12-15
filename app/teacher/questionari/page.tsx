@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 import { useDocente } from '@/lib/docente-context';
 import { QR } from '@/components/moiso/QR';
-import { INTRO_PREDEFINITA, MODULI, SCALA, chiaveRiga, colonne, componi, domandePredefinite, normalizzaScelte, schermataDi, type Risposte } from '@/lib/questionari';
+import { INTRO_PREDEFINITA, MODULI, SCALA, chiaveRiga, colonne, componi, domandePredefinite, normalizzaScelte, schermataDi, applicaTesti, chiaveApprofondimento, testiCorretti, type Domanda, type Risposte } from '@/lib/questionari';
 import { scaricaCsv, slugCsv } from '@/lib/csv';
 import { caricaImmagineC8 } from '@/lib/storageCrazy8';
 
@@ -11,7 +11,7 @@ import { caricaImmagineC8 } from '@/lib/storageCrazy8';
 // (non tutte le classi fanno tutte le attività), si aprono, si inoltra il
 // link e si leggono i risultati.
 
-type Q = { id: string; titolo: string; intro: string | null; domande: string[]; aperto: boolean; created_at: string; risposte: number; immagini?: Record<string, string> };
+type Q = { id: string; titolo: string; intro: string | null; domande: string[]; aperto: boolean; created_at: string; risposte: number; immagini?: Record<string, string>; testi?: Record<string, string> };
 type RigaRisposta = { id: string; risposte: Risposte; created_at: string; updated_at: string };
 
 const due = (n: number) => String(n).padStart(2, '0');
@@ -29,8 +29,12 @@ export default function QuestionariDocente() {
 
   // con le schermate (migrazione 20261028); senza, si lavora come prima
   const [conSchermate, setConSchermate] = useState(true);
+  // testi correggibili (migrazione 20261029)
+  const [conTesti, setConTesti] = useState(true);
   const carica = async () => {
-    let { data, error } = await supabase.rpc('docente_questionari_v2', { p_corso_id: corso.id, p_passcode: passcode });
+    let { data, error } = await supabase.rpc('docente_questionari_v3', { p_corso_id: corso.id, p_passcode: passcode });
+    setConTesti(!error);
+    if (error && error.message !== 'passcode_errato') ({ data, error } = await supabase.rpc('docente_questionari_v2', { p_corso_id: corso.id, p_passcode: passcode }));
     if (error && error.message !== 'passcode_errato') {
       setConSchermate(false);
       ({ data, error } = await supabase.rpc('docente_questionari', { p_corso_id: corso.id, p_passcode: passcode }));
@@ -89,7 +93,7 @@ export default function QuestionariDocente() {
       <div className="px-[max(20px,2vw)] py-6 space-y-6" style={{ maxWidth: 1180 }}>
         {errore && <p role="alert" className="rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-800 m-0">{errore}</p>}
 
-        {modifica && <Editor q={modifica} corsoId={corso.id} passcode={passcode} conSchermate={conSchermate} onSchermate={carica} onAnnulla={() => setModifica(null)} onSalva={async q => { if (await salva(q)) { setModifica(null); avvisa('Salvato'); } }} />}
+        {modifica && <Editor q={modifica} corsoId={corso.id} passcode={passcode} conSchermate={conSchermate} conTesti={conTesti} onSchermate={carica} onAnnulla={() => setModifica(null)} onSalva={async q => { if (await salva(q)) { setModifica(null); avvisa('Salvato'); } }} />}
 
         {lista && lista.length === 0 && !modifica && !errore && (
           <div className="q-vuoto">
@@ -132,11 +136,42 @@ export default function QuestionariDocente() {
   );
 }
 
-function Editor({ q, corsoId, passcode, conSchermate, onSchermate, onAnnulla, onSalva }: {
-  q: Partial<Q>; corsoId: string; passcode: string; conSchermate: boolean; onSchermate: () => void;
+function Editor({ q, corsoId, passcode, conSchermate, conTesti, onSchermate, onAnnulla, onSalva }: {
+  q: Partial<Q>; corsoId: string; passcode: string; conSchermate: boolean; conTesti: boolean; onSchermate: () => void;
   onAnnulla: () => void; onSalva: (q: Partial<Q>) => void;
 }) {
   const [immagini, setImmagini] = useState<Record<string, string>>(q.immagini || {});
+  // testi corretti: una domanda alla volta si apre in modifica
+  const [testi, setTesti] = useState<Record<string, string>>(q.testi || {});
+  const [inModifica, setInModifica] = useState<string | null>(null);
+  const [bozza, setBozza] = useState<Record<string, string>>({});
+  const [salvaTesto, setSalvaTesto] = useState(false);
+  const apriTesto = (d: Domanda) => {
+    const a = applicaTesti(d, testi);
+    const b: Record<string, string> = { [d.id]: a.testo };
+    if (a.tipo !== 'aperta' && a.approfondimento) b[chiaveApprofondimento(d.id)] = a.approfondimento;
+    if (a.tipo === 'matrice') a.righe.forEach(r => { b[chiaveRiga(d.id, r.id)] = r.etichetta; });
+    setBozza(b); setInModifica(d.id); setErroreSchermata('');
+  };
+  // invia solo ciò che differisce dall'originale; '' = torna all'originale
+  const scriviTesti = async (d: Domanda, valori: Record<string, string> | null) => {
+    if (!q.id) return;
+    const originali: Record<string, string> = { [d.id]: d.testo };
+    if (d.tipo !== 'aperta' && d.approfondimento) originali[chiaveApprofondimento(d.id)] = d.approfondimento;
+    if (d.tipo === 'matrice') d.righe.forEach(r => { originali[chiaveRiga(d.id, r.id)] = r.etichetta; });
+    const p_testi: Record<string, string> = {};
+    for (const k of Object.keys(originali)) {
+      const v = valori ? (valori[k] || '').trim() : '';
+      p_testi[k] = v && v !== originali[k] ? v : '';
+    }
+    setSalvaTesto(true);
+    const { data, error } = await supabase.rpc('docente_imposta_testi_questionario', { p_corso_id: corsoId, p_passcode: passcode, p_id: q.id, p_domanda: d.id, p_testi });
+    setSalvaTesto(false);
+    if (error) { setErroreSchermata('Testo non salvato: riprova (massimo 1000 caratteri per testo).'); return; }
+    setTesti((data || {}) as Record<string, string>);
+    setInModifica(null);
+    onSchermate();
+  };
   const [inCarica, setInCarica] = useState<string | null>(null);
   const [erroreSchermata, setErroreSchermata] = useState('');
   // la schermata si salva subito sul questionario (serve che esista già)
@@ -195,8 +230,33 @@ function Editor({ q, corsoId, passcode, conSchermate, onSchermate, onAnnulla, on
                     <label className={set.has(d.id) ? '' : 'spenta'}>
                       <input type="checkbox" checked={set.has(d.id)} onChange={e => tutteLe([d.id], e.target.checked)} />
                       <span className="q-numero">{numeri[d.id] || '—'}</span>
-                      <span>{d.testo}{d.tipo === 'aperta' ? <em> · aperta</em> : d.tipo === 'matrice' ? <em> · matrice: {d.righe.length} voci, ognuna da 1 a 5</em> : d.approfondimento ? <em> · con il perché su 1 e 5</em> : null}</span>
+                      <span>{applicaTesti(d, testi).testo}{testiCorretti(d.id, testi) && <em className="q-corretto"> · testo corretto</em>}{d.tipo === 'aperta' ? <em> · aperta</em> : d.tipo === 'matrice' ? <em> · matrice: {d.righe.length} voci, ognuna da 1 a 5</em> : d.approfondimento ? <em> · con il perché su 1 e 5</em> : null}</span>
                     </label>
+                    {set.has(d.id) && conTesti && q.id && (inModifica === d.id ? (
+                      <div className="q-testo-editor">
+                        <label className="grid gap-1"><span className="mz-mono">Testo della domanda</span>
+                          <textarea className="mz-input" rows={3} value={bozza[d.id] || ''} onChange={e => setBozza(b => ({ ...b, [d.id]: e.target.value }))} />
+                        </label>
+                        {d.tipo === 'matrice' && d.righe.map(r => (
+                          <label key={r.id} className="grid gap-1"><span className="mz-mono">Voce</span>
+                            <input className="mz-input" value={bozza[chiaveRiga(d.id, r.id)] || ''} onChange={e => setBozza(b => ({ ...b, [chiaveRiga(d.id, r.id)]: e.target.value }))} />
+                          </label>
+                        ))}
+                        {d.tipo !== 'aperta' && d.approfondimento && (
+                          <label className="grid gap-1"><span className="mz-mono">Approfondimento (su 1 e 5)</span>
+                            <textarea className="mz-input" rows={2} value={bozza[chiaveApprofondimento(d.id)] || ''} onChange={e => setBozza(b => ({ ...b, [chiaveApprofondimento(d.id)]: e.target.value }))} />
+                          </label>
+                        )}
+                        {(q.risposte || 0) > 0 && <p className="text-xs m-0" style={{ color: 'var(--muted)' }}>Ci sono già {q.risposte} risposte: restano legate a questa domanda anche con il testo nuovo.</p>}
+                        <div className="flex flex-wrap gap-2">
+                          <button type="button" className="mz-pill sm b" disabled={salvaTesto} onClick={() => scriviTesti(d, bozza)}>{salvaTesto ? 'Salvo…' : 'Salva il testo'}</button>
+                          {testiCorretti(d.id, testi) && <button type="button" className="mz-pill sm ghost" disabled={salvaTesto} onClick={() => scriviTesti(d, null)}>Torna al testo originale</button>}
+                          <button type="button" className="mz-pill sm ghost" onClick={() => setInModifica(null)}>Annulla</button>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="q-schermata-editor"><button type="button" className="mz-pill sm ghost" onClick={() => apriTesto(d)}>✎ Modifica testo</button></div>
+                    ))}
                     {set.has(d.id) && conSchermate && (q.id ? (
                       <div className="q-schermata-editor">
                         {schermataDi(d, immagini) ? (
@@ -242,8 +302,8 @@ function Risultati({ q, corsoId, passcode, nomeCorso }: { q: Q; corsoId: string;
     supabase.rpc('docente_risposte_questionario', { p_corso_id: corsoId, p_passcode: passcode, p_id: q.id })
       .then(({ data }) => setRighe((data || []) as RigaRisposta[]));
   }, [q.id, q.risposte, corsoId, passcode]);
-  const voci = componi(q.domande);
-  const col = colonne(q.domande);
+  const voci = componi(q.domande, q.testi);
+  const col = colonne(q.domande, q.testi);
 
   // risposte a domande che non sono più nel questionario (es. la vecchia Q1 a scala)
   const note = new Set(col.map(c => c.chiave));
