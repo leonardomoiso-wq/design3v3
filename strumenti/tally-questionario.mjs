@@ -10,6 +10,7 @@
 //   --senza=casi_raccolta,casi_confronto   parti da togliere (id dei moduli)
 //   --titolo="Questionario di fine percorso · Design 3"
 //   --bozza                                crea il modulo come bozza
+//   --aggiorna=<id>                        rifà le domande di un modulo esistente (stesso link)
 //   --prova                                stampa il JSON senza inviarlo
 //
 // Da questo container la richiesta passa dal proxy: aggiungere
@@ -127,15 +128,16 @@ if (arg('prova')) {
 } else {
   const chiave = process.env.TALLY_API_KEY;
   if (!chiave) { console.error('Manca TALLY_API_KEY (Tally → Settings → API keys).'); process.exit(1); }
-  const r = await fetch('https://api.tally.so/forms', {
-    method: 'POST',
+  const aggiorna = arg('aggiorna')?.split('=')[1];
+  const r = await fetch(`https://api.tally.so/forms${aggiorna ? '/' + aggiorna : ''}`, {
+    method: aggiorna ? 'PATCH' : 'POST',
     headers: { Authorization: `Bearer ${chiave}`, 'Content-Type': 'application/json' },
     body: JSON.stringify(corpo),
   });
   const risposta = await r.text();
   if (!r.ok) { console.error(`Errore ${r.status}: ${risposta}`); process.exit(1); }
-  const f = JSON.parse(risposta);
-  console.log(`Creato «${f.name}» con ${n} domande.`);
+  const f = aggiorna ? { id: aggiorna, name: titolo } : JSON.parse(risposta);
+  console.log(`${aggiorna ? 'Aggiornato' : 'Creato'} «${f.name}» con ${n} domande.`);
   console.log(`Link per gli studenti: https://tally.so/r/${f.id}`);
   console.log(`Per modificarlo:       https://tally.so/forms/${f.id}/edit`);
 }
