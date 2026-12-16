@@ -11,6 +11,7 @@
 //   --titolo="Questionario di fine percorso · Design 3"
 //   --bozza                                crea il modulo come bozza
 //   --aggiorna=<id>                        rifà le domande di un modulo esistente (stesso link)
+//   --immagini=<url>                       cartella pubblica delle schermate (default: il sito)
 //   --prova                                stampa il JSON senza inviarlo
 //
 // Da questo container la richiesta passa dal proxy: aggiungere
@@ -36,6 +37,7 @@ const arg = (nome) => process.argv.find(a => a.startsWith(`--${nome}`));
 const senza = (arg('senza')?.split('=')[1] || '').split(',').filter(Boolean);
 const titolo = arg('titolo')?.split('=').slice(1).join('=') || 'Questionario di fine percorso';
 const SITO = 'https://design3lab.vercel.app';
+const cartellaImmagini = arg('immagini')?.split('=').slice(1).join('=').replace(/\/$/, '');
 
 const esc = (t) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const blocchi = [];
@@ -71,7 +73,7 @@ for (const m of parti) {
     const num = `Q${n}`;
     if (d.immagine) {
       blocco('IMAGE', {
-        images: [{ name: d.immagine.split('/').pop(), url: SITO + d.immagine }],
+        images: [{ name: d.immagine.split('/').pop(), url: cartellaImmagini ? `${cartellaImmagini}/${d.immagine.split('/').pop()}` : SITO + d.immagine }],
         hasCaption: true, caption: d.schermata || 'La schermata a cui si riferisce la domanda',
         hasAltText: true, altText: d.schermata || num,
       });
